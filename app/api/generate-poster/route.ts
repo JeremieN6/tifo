@@ -584,8 +584,10 @@ export async function POST(req: NextRequest) {
     stage = 'openai_client';
     const openai = getOpenAIClient();
 
+    // Le stockage Vercel Blob est optionnel : s'il manque ou echoue, l'affiche est conservee
+    // en base (data URL, voir plus bas). On ne bloque donc plus la generation pour ca.
     if (!process.env.BLOB_READ_WRITE_TOKEN) {
-      throw new Error('BLOB_READ_WRITE_TOKEN manquante');
+      console.warn('[generate-poster] BLOB_READ_WRITE_TOKEN manquante : stockage en base (data URL).');
     }
 
     stage = 'session';
@@ -736,6 +738,10 @@ export async function POST(req: NextRequest) {
       ? `tifo-${homeTeam}-vs-${awayTeam}-${Date.now()}.png`
       : `tifo-${homeTeam}-${Date.now()}.png`;
 
+    // Stockage de l'image : Vercel Blob en priorite. Quelle que soit la raison d'un echec
+    // (store prive, suspendu, token absent, panne), on garde l'affiche en base (data URL)
+    // plutot que de faire perdre la generation a l'utilisateur. Le 2026-11-28, un store
+    // Blob suspendu faisait echouer 100 % des generations alors que l'image etait prete.
     let imageUrl: string;
     try {
       stage = 'blob_upload';
@@ -745,15 +751,20 @@ export async function POST(req: NextRequest) {
       });
       imageUrl = blob.url;
     } catch (uploadErr) {
-      const uploadMessage = toErrorMessage(uploadErr).toLowerCase();
+      const uploadMessage = toErrorMessage(uploadErr);
+      console.error('[generate-poster] stockage Blob indisponible, repli sur data URL:', uploadMessage);
 
-      // Compatibility fallback: some stores are private-only and reject public uploads.
-      if (uploadMessage.includes('cannot use public access on a private store')) {
-        stage = 'blob_upload_fallback_data_url';
-        imageUrl = `data:image/png;base64,${buffer.toString('base64')}`;
-      } else {
-        throw uploadErr;
-      }
+      captureServerEvent({
+        distinctId: session.user.id,
+        event: 'poster_storage_fallback',
+        properties: {
+          reason: uploadMessage.slice(0, 120),
+          bytes: buffer.length,
+        },
+      });
+
+      stage = 'blob_upload_fallback_data_url';
+      imageUrl = `data:image/png;base64,${buffer.toString('base64')}`;
     }
 
     // Décrémenter le quota et sauvegarder l'historique avec l'URL
