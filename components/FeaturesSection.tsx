@@ -37,7 +37,7 @@ const features = [
       </svg>
     ),
     title: 'Formats réseaux sociaux',
-    desc: 'Instagram 1:1 et 9:16, X/Twitter card, thumbnail YouTube, bannière Facebook — tous les formats en un clic.',
+    desc: 'Carré Instagram avec le plan gratuit. Story 9:16, bannière X et miniature YouTube avec les plans Pro et Club.',
   },
   {
     tag: 'Clubs · Tous',

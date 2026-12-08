@@ -8,10 +8,7 @@ import OpenAI from 'openai';
 import sharp from 'sharp';
 import { captureServerEvent } from '@/lib/posthog-server';
 import { instrumentOpenAI } from '@/lib/ops-cost';
-
-// Modele d'image OpenAI, surchargeable sans redeploiement de code via OPENAI_IMAGE_MODEL.
-// gpt-image-1 a ete retire de l'API OpenAI (erreur 400 "model does not exist" le 2026-10-28).
-const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2';
+import { IMAGE_MODEL } from '@/lib/image-model';
 
 const MAX_REFERENCE_IMAGES = 3;
 const MAX_REFERENCE_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -24,13 +21,39 @@ type OutputFormatConfig = {
   // Dimensions finales livrees a l'utilisateur, apres recadrage centre.
   width: number;
   height: number;
+  // Consigne de cadrage ajoutee au prompt. Elle doit rester coherente avec le recadrage de
+  // cropToFormat : ce qui depasse du ratio final est coupe a parts egales des deux cotes.
+  framing: string;
 };
 
 const OUTPUT_FORMATS: Record<OutputFormatKey, OutputFormatConfig> = {
-  square_1_1: { generationSize: '1024x1024', width: 1080, height: 1080 },
-  story_9_16: { generationSize: '1024x1536', width: 1080, height: 1920 },
-  x_banner: { generationSize: '1536x1024', width: 1500, height: 500 },
-  youtube_thumbnail: { generationSize: '1536x1024', width: 1280, height: 720 },
+  square_1_1: {
+    generationSize: '1024x1024',
+    width: 1080,
+    height: 1080,
+    framing: 'L\'affiche est carrée (1:1). Garde tous les textes, logos et visages à distance des bords, avec une marge d\'au moins 6 % de chaque côté.',
+  },
+  story_9_16: {
+    generationSize: '1024x1536',
+    width: 1080,
+    height: 1920,
+    // 2:3 -> 9:16 : environ 8 % coupes a gauche et a droite.
+    framing: 'L\'affiche est verticale, destinée à une story. L\'image sera recadrée : les 8 % de gauche et les 8 % de droite seront supprimés. Place tous les textes, logos et visages dans la bande centrale, à au moins 14 % des bords gauche et droit. Seul le décor peut occuper les côtés.',
+  },
+  x_banner: {
+    generationSize: '1536x1024',
+    width: 1500,
+    height: 500,
+    // 3:2 -> 3:1 : 25 % coupes en haut et en bas.
+    framing: 'L\'affiche est une bannière panoramique très large (3:1). L\'image sera recadrée : le quart supérieur et le quart inférieur seront supprimés. Compose TOUT le contenu (titre, noms des clubs, date, lieu, logos, visages en entier) dans la bande horizontale centrale, entre 30 % et 70 % de la hauteur, en disposition horizontale. Utilise des textes plus petits si nécessaire. Le haut et le bas ne contiennent que du décor.',
+  },
+  youtube_thumbnail: {
+    generationSize: '1536x1024',
+    width: 1280,
+    height: 720,
+    // 3:2 -> 16:9 : environ 8 % coupes en haut et en bas.
+    framing: 'L\'affiche est horizontale (16:9), destinée à une miniature vidéo. L\'image sera recadrée en haut et en bas. Laisse une large bande de décor pur, sans aucun texte ni logo, sur toute la partie supérieure (18 % de la hauteur) et sur toute la partie inférieure (18 % de la hauteur). Le haut du titre commence sous 18 % de la hauteur et le bas du bandeau date et lieu s\'arrête avant 82 %. Réduis la taille du titre si nécessaire pour tout faire tenir entre ces deux limites.',
+  },
 };
 
 function parseOutputFormat(value: FormDataEntryValue | null): OutputFormatKey {
@@ -534,6 +557,7 @@ function buildPrompt(data: {
   style: string;
   colors: string;
   description: string;
+  framing: string;
 }): string {
   const isTransferEvent = data.posterType === 'annonce' && (data.eventType === 'recrutement' || data.eventType === 'transfert');
   const visualDirection = getVisualDirection(data.style, isTransferEvent, data.homeTeam);
@@ -573,7 +597,9 @@ Règle qualité : ${visualDirection.safetyRule}
 
 ${transferSpecificBlock}
 
-L'affiche doit être au format portrait (2:3), avec une hiérarchie visuelle claire, la date et le lieu de l'événement. Si un seul club est fourni, mets-le au centre de la composition et évite d'inventer une seconde équipe. Style graphique : ${data.style}. Rendu professionnel, premium, différenciant et non répétitif.`;
+Cadrage (prioritaire sur la composition décrite plus haut) : ${data.framing}
+
+L'affiche doit avoir une hiérarchie visuelle claire, avec la date et le lieu de l'événement. Si un seul club est fourni, mets-le au centre de la composition et évite d'inventer une seconde équipe. Style graphique : ${data.style}. Rendu professionnel, premium, différenciant et non répétitif.`;
 }
 
 export async function POST(req: NextRequest) {
@@ -669,7 +695,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Le second club/équipe est requis pour ce type d\'affiche.' }, { status: 400 });
     }
 
-    const prompt = buildPrompt({ posterType, eventType, homeTeam, awayTeam, date, time, venue, style, colors, description });
+    const prompt = buildPrompt({ posterType, eventType, homeTeam, awayTeam, date, time, venue, style, colors, description, framing: outputFormat.framing });
     const settings = { posterType, eventType, homeTeam, awayTeam, date, time, venue, style, colors };
 
     let imageB64: string;
