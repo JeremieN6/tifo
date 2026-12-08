@@ -22,6 +22,15 @@ const EXCLUDED_SEGMENTS = new Set([
   '_utils',
 ]);
 
+// Pages en noindex (voir leur layout.tsx) : accessibles aux robots, mais absentes du sitemap.
+const NOINDEX_ROUTES = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/checkout/success',
+]);
+
 function isIgnoredSegment(segment: string): boolean {
   // Skip route groups, private folders and dynamic segments.
   return (
@@ -77,7 +86,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   const staticRoutes = routes
-    .filter((route, index, all) => all.indexOf(route) === index)
+    .filter((route, index, all) => all.indexOf(route) === index && !NOINDEX_ROUTES.has(route))
     .sort((a, b) => a.localeCompare(b))
     .map((route) => ({
       url: `${baseUrl}${route}`,
