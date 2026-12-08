@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { captureServerEvent } from '@/lib/posthog-server';
 import { instrumentOpenAI } from '@/lib/ops-cost';
 import { IMAGE_MODEL } from '@/lib/image-model';
+import { loadTeamLogo } from '@/lib/team-logos';
 
 const MAX_REFERENCE_IMAGES = 3;
 const MAX_REFERENCE_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -546,6 +547,15 @@ function getOpenAIClient(): OpenAI {
   return instrumentOpenAI(new OpenAI({ apiKey }), 'tifo');
 }
 
+// "2026-12-14" (champ date du formulaire) -> "14 décembre 2026".
+function formatPosterDate(value: string): string {
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return value;
+  return date
+    .toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .replace(/^1 /, '1er ');
+}
+
 function buildPrompt(data: {
   posterType: string;
   eventType: string;
@@ -558,15 +568,51 @@ function buildPrompt(data: {
   colors: string;
   description: string;
   framing: string;
+  competition: string;
+  // Renseigne uniquement pour une affiche d'apres-match.
+  score: string;
+  isReturnLeg: boolean;
+  hasHomeLogo: boolean;
+  hasAwayLogo: boolean;
 }): string {
   const isTransferEvent = data.posterType === 'annonce' && (data.eventType === 'recrutement' || data.eventType === 'transfert');
-  const visualDirection = getVisualDirection(data.style, isTransferEvent, data.homeTeam);
-  const teamDescriptor = data.awayTeam
-    ? `${data.homeTeam} vs ${data.awayTeam}`
-    : data.homeTeam;
+  const visualDirection = getVisualDirection(data.style, isTransferEvent, data.homeTeam || data.awayTeam);
+  // Un transfert n'est pas un match : pas de "vs", et le club de départ est facultatif.
+  const teamDescriptor = isTransferEvent
+    ? data.homeTeam
+      ? `transfert de ${data.homeTeam} vers ${data.awayTeam}`
+      : `arrivée à ${data.awayTeam} (aucun club de départ : n'en mentionne et n'en invente aucun, aucune mention d'un « ancien chapitre »)`
+    : data.awayTeam
+      ? `${data.homeTeam} vs ${data.awayTeam}`
+      : data.homeTeam;
   const eventDescriptor = data.posterType === 'annonce'
     ? `Événement : ${data.eventType || 'annonce'}`
-    : 'Événement : match';
+    : data.score
+      ? 'Événement : le match est terminé. Titre de l\'affiche, exactement : « RÉSULTAT FINAL »'
+      : 'Événement : match';
+
+  const matchLines = [
+    data.competition ? `Compétition : ${data.competition}${data.isReturnLeg ? ' (match retour)' : ''}` : '',
+    data.score
+      ? `Score final à afficher en très grand, exactement : ${data.homeTeam} ${data.score} ${data.awayTeam}`
+      : '',
+  ].filter(Boolean).join('\n');
+
+  // Les logos fournis sont les premieres images envoyees au modele, dans cet ordre.
+  const logoTeams = [
+    data.hasHomeLogo ? data.homeTeam : '',
+    data.hasAwayLogo ? data.awayTeam : '',
+  ].filter(Boolean);
+  const logoLines = logoTeams
+    .map((team, index) => `- L'image ${index + 1} est l'écusson officiel de ${team}. Reproduis-le fidèlement (formes, couleurs, textes) sans le redessiner ni le modifier, bien visible.`)
+    .join('\n');
+  const crestBlock = [
+    'Écussons et mentions :',
+    logoLines,
+    '- Pour tout club dont l\'écusson n\'est pas fourni, n\'invente AUCUN écusson ni logo : écris seulement son nom.',
+    '- Maillots : garde visibles l\'équipementier et les sponsors réels de chaque club. N\'invente aucune marque : en cas de doute, laisse l\'emplacement vide.',
+    '- N\'ajoute ni date de fondation ni slogan non fournis ci-dessus.',
+  ].filter(Boolean).join('\n');
 
   const transferSpecificBlock = isTransferEvent
     ? `Direction Mercato Premium (obligatoire) :
@@ -581,8 +627,9 @@ function buildPrompt(data: {
 
 Sujet : ${teamDescriptor}
 ${eventDescriptor}
-Date : ${data.date} à ${data.time}
-Lieu : ${data.venue}
+${matchLines}
+Date (à écrire exactement ainsi) : ${formatPosterDate(data.date)}${data.time ? ` à ${data.time}` : ''}
+${data.venue ? `Lieu : ${data.venue}` : 'Lieu : non communiqué, n\'affiche aucune mention de lieu'}
 Style : ${data.style}
 Couleurs : ${data.colors}
 Description : ${data.description}
@@ -597,9 +644,11 @@ Règle qualité : ${visualDirection.safetyRule}
 
 ${transferSpecificBlock}
 
+${crestBlock}
+
 Cadrage (prioritaire sur la composition décrite plus haut) : ${data.framing}
 
-L'affiche doit avoir une hiérarchie visuelle claire, avec la date et le lieu de l'événement. Si un seul club est fourni, mets-le au centre de la composition et évite d'inventer une seconde équipe. Style graphique : ${data.style}. Rendu professionnel, premium, différenciant et non répétitif.`;
+L'affiche doit avoir une hiérarchie visuelle claire, avec la date${data.venue ? ' et le lieu' : ''} de l'événement. Si un seul club est fourni, mets-le au centre de la composition et évite d'inventer une seconde équipe. Style graphique : ${data.style}. Rendu professionnel, premium, différenciant et non répétitif.`;
 }
 
 export async function POST(req: NextRequest) {
@@ -678,7 +727,7 @@ export async function POST(req: NextRequest) {
     const isAnnouncement = posterType === 'annonce';
     const isTransferEvent = isAnnouncement && (eventType === 'recrutement' || eventType === 'transfert');
 
-    if (!homeTeam) {
+    if (!homeTeam && !isTransferEvent) {
       captureServerEvent({
         distinctId: session.user.id,
         event: 'poster_generation_failed',
@@ -695,12 +744,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Le second club/équipe est requis pour ce type d\'affiche.' }, { status: 400 });
     }
 
-    const prompt = buildPrompt({ posterType, eventType, homeTeam, awayTeam, date, time, venue, style, colors, description, framing: outputFormat.framing });
-    const settings = { posterType, eventType, homeTeam, awayTeam, date, time, venue, style, colors };
+    const competition = ((formData.get('competition') as string) ?? '').slice(0, 80);
+    const rawScore = (formData.get('score') as string) ?? '';
+    const score = posterType === 'apres-match' && /^\d{1,2}-\d{1,2}$/.test(rawScore) ? rawScore : '';
+    const isReturnLeg = formData.get('isReturnLeg') === 'true';
+
+    stage = 'team_logos';
+    const [homeLogo, awayLogo] = await Promise.all([
+      homeTeam ? loadTeamLogo(formData.get('homeLogo'), 'ecusson-equipe-a.png') : null,
+      awayTeam ? loadTeamLogo(formData.get('awayLogo'), 'ecusson-equipe-b.png') : null,
+    ]);
+    const logoFiles = [homeLogo, awayLogo].filter((file): file is File => file !== null);
+
+    const prompt = buildPrompt({
+      posterType, eventType, homeTeam, awayTeam, date, time, venue, style, colors, description,
+      framing: outputFormat.framing,
+      competition,
+      score,
+      isReturnLeg,
+      hasHomeLogo: homeLogo !== null,
+      hasAwayLogo: awayLogo !== null,
+    });
+    const settings = { posterType, eventType, homeTeam, awayTeam, date, time, venue, style, colors, competition, score };
 
     let imageB64: string;
 
-    if (referenceFiles.length > 0) {
+    if (referenceFiles.length > 0 || logoFiles.length > 0) {
       if (referenceFiles.length > MAX_REFERENCE_IMAGES) {
         return NextResponse.json({ error: `Trop d'images de référence (max ${MAX_REFERENCE_IMAGES}).` }, { status: 400 });
       }
@@ -724,12 +793,15 @@ export async function POST(req: NextRequest) {
         }),
       );
 
-      const extendedPrompt = `${prompt}\n\n${files.length > 1 ? 'Des images de référence sont fournies.' : 'Une image de référence est fournie.'} Inspire-toi de leur style graphique, leur palette de couleurs et leur composition. Ne reproduis PAS leur contenu (logos, visages, textes). Applique ce style à l'affiche de match demandée.`;
+      const styleInstruction = files.length > 0
+        ? `\n\n${logoFiles.length > 0 ? `Les images qui suivent les ${logoFiles.length} premières` : 'Les images fournies'} sont des références de style. Inspire-toi de leur style graphique, leur palette de couleurs et leur composition. Ne reproduis PAS leur contenu (logos, visages, textes). Applique ce style à l'affiche demandée.`
+        : '';
+      const extendedPrompt = `${prompt}${styleInstruction}`;
 
       stage = 'openai_image_edit';
       const response = await openai.images.edit({
         model: IMAGE_MODEL,
-        image: files,
+        image: [...logoFiles, ...files],
         prompt: extendedPrompt,
         size: outputFormat.generationSize,
       });
@@ -809,6 +881,7 @@ export async function POST(req: NextRequest) {
         event_type: eventType || 'match',
         has_away_team: Boolean(awayTeam),
         reference_images_count: referenceFiles.length,
+        team_logos_count: logoFiles.length,
         output_format: outputFormatKey,
         model: IMAGE_MODEL,
       },

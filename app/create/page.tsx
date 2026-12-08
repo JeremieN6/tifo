@@ -203,6 +203,18 @@ function TeamInput({
   );
 }
 
+// Logo téléversé (URL blob:) : on envoie le fichier. Logo trouvé par la recherche : on envoie
+// son adresse, le serveur le télécharge (le navigateur serait bloqué par le CORS).
+async function appendTeamLogo(formData: FormData, field: 'homeLogo' | 'awayLogo', url: string) {
+  if (!url) return;
+  if (!url.startsWith('blob:')) {
+    formData.append(field, url);
+    return;
+  }
+  const blob = await (await fetch(url)).blob();
+  formData.append(field, blob, field);
+}
+
 const STEP_LABELS = ['Type', 'Infos match', 'Logos', 'Style', 'Génération'] as const;
 
 function CreateStepBar({ current }: { current: number }) {
@@ -550,6 +562,12 @@ export default function CreatePage() {
       formData.append('score', `${data.homeScore}-${data.awayScore}`);
       if (data.isReturnLeg) formData.append('isReturnLeg', 'true');
     }
+    try {
+      if (data.homeTeam) await appendTeamLogo(formData, 'homeLogo', data.homeTeamLogo);
+      await appendTeamLogo(formData, 'awayLogo', data.awayTeamLogo);
+    } catch {
+      // Un logo illisible ne doit pas empêcher la génération.
+    }
     if (data.referenceImages.length > 0) {
       data.referenceImages.forEach((item) => {
         formData.append('references', item.file);
@@ -611,7 +629,8 @@ export default function CreatePage() {
 
     const a = document.createElement('a');
     a.href = generatedImage;
-    a.download = `tifo-${data.homeTeam}-vs-${data.awayTeam}-${data.date}.png`;
+    const teams = [data.homeTeam, data.awayTeam].filter(Boolean).join('-vs-');
+    a.download = `tifo-${teams}-${data.date}.png`;
     a.click();
   }
 
@@ -635,8 +654,11 @@ export default function CreatePage() {
   const isTransferFlow = isAnnouncement && (data.eventType === 'recrutement' || data.eventType === 'transfert');
   const isFlexibleAnnouncement = isAnnouncement && !isTransferFlow;
   const requiresAwayTeam = !isAnnouncement || isTransferFlow;
+  // Transfert : seul le club de destination est obligatoire.
+  const requiresHomeTeam = !isTransferFlow;
+  const showHomeLogo = requiresHomeTeam || Boolean(data.homeTeam);
   const homeTeamLabel = isTransferFlow
-    ? 'De (club précédent) *'
+    ? 'De (club précédent, facultatif)'
     : isFlexibleAnnouncement
       ? 'Club principal / organisateur *'
       : 'Équipe A (Domicile) *';
@@ -658,7 +680,7 @@ export default function CreatePage() {
   const homeLogoTitle = isTransferFlow ? 'De' : isFlexibleAnnouncement ? 'Club principal' : 'Équipe A';
   const awayLogoTitle = isTransferFlow ? 'À' : isFlexibleAnnouncement ? 'Équipe Extérieur' : 'Équipe B';
   const recapFaceOff = isTransferFlow
-    ? (data.homeTeam && data.awayTeam ? `De ${data.homeTeam} à ${data.awayTeam}` : '—')
+    ? (data.awayTeam ? (data.homeTeam ? `De ${data.homeTeam} à ${data.awayTeam}` : `Vers ${data.awayTeam}`) : '—')
     : (data.homeTeam && data.awayTeam ? `${data.homeTeam} vs ${data.awayTeam}` : data.homeTeam || '—');
 
   return (
@@ -949,8 +971,8 @@ export default function CreatePage() {
                   Logos récupérés automatiquement, vous pouvez les remplacer manuellement.
                 </p>
                 <div className="grid grid-cols-2 gap-5">
-                  {/* Home logo */}
-                  <div style={{ background: 'rgba(5,46,22,0.15)', border: '1px solid rgba(22,163,74,0.2)' }}>
+                  {/* Home logo (masqué pour un transfert sans club de départ) */}
+                  <div className={showHomeLogo ? '' : 'hidden'} style={{ background: 'rgba(5,46,22,0.15)', border: '1px solid rgba(22,163,74,0.2)' }}>
                     <div className="p-4">
                       <p className="font-body text-[10px] font-bold uppercase tracking-[0.2em] text-green-600">
                         {homeLogoTitle} — {data.homeTeam || '—'}
@@ -1413,7 +1435,7 @@ export default function CreatePage() {
                   onClick={() => setStep((s) => Math.min(4, s + 1))}
                   disabled={
                     step === 1 && (
-                      !data.homeTeam ||
+                      (requiresHomeTeam && !data.homeTeam) ||
                       (requiresAwayTeam && !data.awayTeam)
                     )
                   }

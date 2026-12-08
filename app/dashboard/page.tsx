@@ -317,9 +317,7 @@ export default function DashboardPage() {
                   )}
                   <div className="p-3">
                     <p className="truncate font-body text-xs text-slate-400">
-                      {poster.settings?.homeTeam && poster.settings?.awayTeam
-                        ? `${poster.settings.homeTeam} vs ${poster.settings.awayTeam}`
-                        : 'Affiche sans titre'}
+                      {[poster.settings?.homeTeam, poster.settings?.awayTeam].filter(Boolean).join(' vs ') || 'Affiche sans titre'}
                     </p>
                     <p className="mt-0.5 font-body text-xs text-slate-600">
                       {new Date(poster.created_at).toLocaleDateString('fr-FR')}
