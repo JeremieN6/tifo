@@ -4,6 +4,7 @@ import ExemplesSection from '@/components/ExemplesSection';
 import HowItWorksSection from '@/components/HowItWorksSection';
 import BenefitsSection from '@/components/BenefitsSection';
 import FeaturesSection from '@/components/FeaturesSection';
+import ConsistencySection from '@/components/ConsistencySection';
 import PricingSection from '@/components/PricingSection';
 import FAQSection from '@/components/FAQSection';
 import CTASection from '@/components/CTASection';
@@ -19,6 +20,7 @@ export default function HomePage() {
         <ExemplesSection />
         <HowItWorksSection />
         <BenefitsSection />
+        <ConsistencySection />
         <FeaturesSection />
         <PricingSection />
         <FAQSection />
