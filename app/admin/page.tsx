@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
+import FeedbackPanel, { type FeedbackInvite, type FeedbackResponse } from '@/components/admin/FeedbackPanel';
+import AdminHistory, { type AdminHistoryItem } from '@/components/admin/AdminHistory';
 
 interface User {
   id: number;
@@ -15,43 +17,6 @@ interface User {
   quota_total: number;
   trial_ends_at: string | null;
 }
-
-interface AdminHistoryItem {
-  id: number;
-  action_type: string;
-  actor_email: string | null;
-  target_email: string | null;
-  metadata: { template?: string; requestedPlan?: string; subject?: string; quotaRemaining?: number; isAdmin?: boolean } | null;
-  created_at: string;
-}
-
-interface FeedbackInvite {
-  id: number;
-  email: string;
-  created_at: string;
-  expires_at: string;
-  used_at: string | null;
-}
-
-interface FeedbackResponse {
-  id: number;
-  email: string;
-  name: string | null;
-  plan: string | null;
-  created_at: string;
-  answers: Record<string, string | null>;
-}
-
-const FEEDBACK_LABELS: Array<[string, string]> = [
-  ['channel', 'Où connu Tifo'],
-  ['channelOther', 'Précision'],
-  ['searchQuery', 'Demande / recherche'],
-  ['previousTool', 'Avant Tifo'],
-  ['usage', 'Usage et rythme'],
-  ['mainBenefit', 'Apport principal'],
-  ['upgradeReason', 'Passage au payant'],
-  ['blockers', 'Freins, manques'],
-];
 
 interface Stats {
   totalUsers: number;
@@ -467,68 +432,9 @@ export default function AdminPage() {
           </table>
         </div>
 
-        <div className="mt-10 rounded-xl border border-green-900/30 bg-green-950/10 p-6">
-          <h2 className="mb-1 font-semibold text-white">Avis des utilisateurs</h2>
-          <p className="mb-4 text-xs text-gray-500">
-            {feedback.invites.length} lien{feedback.invites.length > 1 ? 's' : ''} envoyé{feedback.invites.length > 1 ? 's' : ''},{' '}
-            {feedback.responses.length} réponse{feedback.responses.length > 1 ? 's' : ''}. Un lien par utilisateur, valable 30 jours.
-          </p>
-          <div className="space-y-3">
-            {feedback.responses.map((item) => (
-              <div key={item.id} className="rounded border border-green-900/20 bg-black/10 px-4 py-3 text-sm text-gray-300">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-medium text-white">
-                    {item.name ?? item.email} <span className="text-xs text-gray-500">({item.plan ?? 'sans plan'})</span>
-                  </p>
-                  <p className="text-xs text-gray-500">{new Date(item.created_at).toLocaleString('fr-FR')}</p>
-                </div>
-                <dl className="mt-2 space-y-1 text-xs">
-                  {FEEDBACK_LABELS.filter(([key]) => item.answers[key]).map(([key, label]) => (
-                    <div key={key}>
-                      <dt className="text-green-600">{label}</dt>
-                      <dd className="whitespace-pre-wrap text-gray-300">{item.answers[key]}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            ))}
-            {feedback.responses.length === 0 && (
-              <p className="text-sm text-gray-500">Aucune réponse pour le moment.</p>
-            )}
-          </div>
-          {feedback.invites.some((invite) => !invite.used_at) && (
-            <p className="mt-4 text-xs text-gray-500">
-              En attente :{' '}
-              {feedback.invites
-                .filter((invite) => !invite.used_at)
-                .map((invite) => `${invite.email} (jusqu'au ${new Date(invite.expires_at).toLocaleDateString('fr-FR')})`)
-                .join(', ')}
-            </p>
-          )}
-        </div>
+        <FeedbackPanel invites={feedback.invites} responses={feedback.responses} />
 
-        <div className="mt-10 rounded-xl border border-green-900/30 bg-green-950/10 p-6">
-          <h2 className="mb-4 font-semibold text-white">Historique admin</h2>
-          <div className="space-y-3">
-            {history.map((item) => (
-              <div key={item.id} className="rounded border border-green-900/20 bg-black/10 px-4 py-3 text-sm text-gray-300">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-medium text-white">{item.action_type}</p>
-                  <p className="text-xs text-gray-500">{new Date(item.created_at).toLocaleString('fr-FR')}</p>
-                </div>
-                <p className="mt-1 text-xs text-gray-400">
-                  {item.actor_email ?? 'Système'} → {item.target_email ?? 'Utilisateur supprimé'}
-                </p>
-                {item.metadata && (
-                  <p className="mt-1 text-xs text-gray-500">{JSON.stringify(item.metadata)}</p>
-                )}
-              </div>
-            ))}
-            {history.length === 0 && (
-              <p className="text-sm text-gray-500">Aucune action admin enregistrée pour le moment.</p>
-            )}
-          </div>
-        </div>
+        <AdminHistory history={history} />
       </main>
 
       <div className="pointer-events-none fixed right-4 top-4 z-50 flex w-full max-w-sm flex-col gap-2">
