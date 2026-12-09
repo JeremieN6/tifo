@@ -3,6 +3,7 @@ interface SendEmailOptions {
   subject: string;
   html: string;
   text?: string;
+  replyTo?: string;
 }
 
 export async function sendEmail(opts: SendEmailOptions): Promise<void> {
@@ -38,6 +39,7 @@ async function sendViaResend(opts: SendEmailOptions): Promise<void> {
     subject: opts.subject,
     html: opts.html,
     text: opts.text,
+    reply_to: opts.replyTo,
   });
 }
 
@@ -59,6 +61,7 @@ async function sendViaSMTP(opts: SendEmailOptions): Promise<void> {
     subject: opts.subject,
     html: opts.html,
     text: opts.text,
+    replyTo: opts.replyTo,
   });
 }
 
@@ -335,4 +338,52 @@ export function buildTrialEndedEmail(name: string, appUrl: string): string {
   </table>
 </body>
 </html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// E-mail personnel du createur pour le questionnaire "avis" (lien unique /avis/<jeton>).
+export function buildFeedbackRequestEmail(
+  name: string | null,
+  link: string,
+  validDays: number,
+): { html: string; text: string } {
+  const greeting = name?.trim() ? `Bonjour ${name.trim()},` : 'Bonjour,';
+  const lines = [
+    "Je m'appelle Jérémie, je suis le créateur de Tifo. Vous avez créé un compte, et j'aimerais comprendre à quoi Tifo vous sert, et ce qui manque encore.",
+    'Ce sont quelques questions courtes, toutes facultatives (environ 3 minutes).',
+  ];
+  const closing = [
+    `Ce lien est personnel et valable ${validDays} jours. Vos réponses ne sont lues que par moi et ne sont jamais publiées. Pour les faire supprimer, il suffit de répondre à cet e-mail.`,
+    "Merci d'avance,",
+    'Jérémie',
+  ];
+
+  const paragraph = (text: string, style: string) => `<p style="${style}">${escapeHtml(text)}</p>`;
+  const bodyStyle = 'margin:0 0 14px;color:#d1d5db;font-size:16px;line-height:1.5;';
+  const smallStyle = 'margin:0 0 12px;color:#9ca3af;font-size:13px;line-height:1.5;';
+
+  const html = `<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Quelques questions sur Tifo</title></head>
+<body style="margin:0;padding:0;background:#020f07;color:#f8fafc;font-family:Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px;">
+    <tr><td align="center">
+      <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#052e16;border:1px solid #166534;">
+        <tr><td style="padding:28px;">
+          ${paragraph(greeting, bodyStyle)}
+          ${lines.map((line) => paragraph(line, bodyStyle)).join('')}
+          <p style="margin:22px 0;"><a href="${link}" style="display:inline-block;padding:12px 20px;background:#22c55e;color:#052e16;font-weight:800;text-decoration:none;text-transform:uppercase;letter-spacing:1px;font-size:12px;">Répondre aux questions</a></p>
+          ${closing.map((line) => paragraph(line, smallStyle)).join('')}
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+
+  const text = [greeting, '', ...lines, '', `Répondre aux questions : ${link}`, '', ...closing].join('\n');
+  return { html, text };
 }

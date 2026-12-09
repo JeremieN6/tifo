@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { getAllUsers, getUserById, logAdminAction, setUserAdmin, setUserPlan } from '@/lib/admin';
 import {
   buildActivationNudgeEmail,
+  buildFeedbackRequestEmail,
   buildGenerationIncidentResolvedEmail,
   buildSignupWelcomeEmail,
   buildTrialEndedEmail,
@@ -11,6 +12,7 @@ import {
   buildTrialWelcomeEmail,
   sendEmail,
 } from '@/lib/email';
+import { FEEDBACK_VALID_DAYS, createFeedbackInvite, deleteFeedbackInvite } from '@/lib/feedback';
 
 export async function GET() {
   const session = await getServerSession(authOptions);
@@ -189,6 +191,46 @@ export async function POST(req: Request) {
       html: buildActivationNudgeEmail(appUrl),
       text: 'Votre compte Tifo est prêt et vos 3 créations gratuites sont toujours disponibles.',
     });
+    await logAdminAction({
+      actorUserId: String(session.user.id),
+      targetUserId: String(userId),
+      actionType: 'email_sent',
+      metadata: { template },
+    });
+    return NextResponse.json({ success: true });
+  }
+
+  if (template === 'feedback_request') {
+    // Une seule invitation par compte : on ne sollicite qu'une fois.
+    const invite = await createFeedbackInvite(String(userId));
+    if (invite.status === 'exists') {
+      return NextResponse.json(
+        {
+          error: `Un lien d'avis a déjà été envoyé à cet utilisateur le ${new Date(invite.createdAt).toLocaleDateString('fr-FR')}.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    const link = `${appUrl.replace(/\/$/, '')}/avis/${invite.token}`;
+    const { html, text } = buildFeedbackRequestEmail(user.name, link, FEEDBACK_VALID_DAYS);
+
+    try {
+      await sendEmail({
+        to: user.email,
+        subject: 'Tifo : 3 minutes pour m\'aider à améliorer le produit ?',
+        html,
+        text,
+        replyTo: process.env.FEEDBACK_REPLY_TO ?? 'contact.tifo@sassify.fr',
+      });
+    } catch (err) {
+      // L'e-mail n'est pas parti : on retire l'invitation pour pouvoir recommencer.
+      await deleteFeedbackInvite(invite.inviteId);
+      console.error('[admin/users] feedback_request', err);
+      return NextResponse.json({ error: 'L\'e-mail n\'a pas pu être envoyé.' }, { status: 502 });
+    }
+
+    // Le lien personnel n'est jamais journalise.
     await logAdminAction({
       actorUserId: String(session.user.id),
       targetUserId: String(userId),

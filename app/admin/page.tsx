@@ -25,6 +25,34 @@ interface AdminHistoryItem {
   created_at: string;
 }
 
+interface FeedbackInvite {
+  id: number;
+  email: string;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+}
+
+interface FeedbackResponse {
+  id: number;
+  email: string;
+  name: string | null;
+  plan: string | null;
+  created_at: string;
+  answers: Record<string, string | null>;
+}
+
+const FEEDBACK_LABELS: Array<[string, string]> = [
+  ['channel', 'Où connu Tifo'],
+  ['channelOther', 'Précision'],
+  ['searchQuery', 'Demande / recherche'],
+  ['previousTool', 'Avant Tifo'],
+  ['usage', 'Usage et rythme'],
+  ['mainBenefit', 'Apport principal'],
+  ['upgradeReason', 'Passage au payant'],
+  ['blockers', 'Freins, manques'],
+];
+
 interface Stats {
   totalUsers: number;
   totalRevenueCents: number;
@@ -47,6 +75,10 @@ export default function AdminPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [history, setHistory] = useState<AdminHistoryItem[]>([]);
+  const [feedback, setFeedback] = useState<{ invites: FeedbackInvite[]; responses: FeedbackResponse[] }>({
+    invites: [],
+    responses: [],
+  });
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editQuota, setEditQuota] = useState('');
@@ -75,10 +107,11 @@ export default function AdminPage() {
       return;
     }
     async function load() {
-      const [uRes, sRes, hRes] = await Promise.all([
+      const [uRes, sRes, hRes, fRes] = await Promise.all([
         fetch('/api/admin/users'),
         fetch('/api/admin/stats'),
         fetch('/api/admin/history'),
+        fetch('/api/admin/feedback'),
       ]);
       if (uRes.ok) {
         setUsers(await uRes.json());
@@ -88,6 +121,7 @@ export default function AdminPage() {
       }
       if (sRes.ok) setStats(await sRes.json());
       if (hRes.ok) setHistory(await hRes.json());
+      if (fRes.ok) setFeedback(await fRes.json());
       setLoading(false);
     }
     load();
@@ -185,6 +219,11 @@ export default function AdminPage() {
       pushToast(data.warning, 'warning');
     }
     pushToast('Email envoyé.', 'success');
+
+    if (template === 'feedback_request') {
+      const updatedFeedback = await fetch('/api/admin/feedback');
+      if (updatedFeedback.ok) setFeedback(await updatedFeedback.json());
+    }
 
     const updatedHistory = await fetch('/api/admin/history');
     if (updatedHistory.ok) {
@@ -373,6 +412,7 @@ export default function AdminPage() {
                         <option value="trial_ended">trial_ended</option>
                         <option value="generation_incident_resolved">generation_incident_resolved</option>
                         <option value="activation_nudge">activation_nudge</option>
+                        <option value="feedback_request">feedback_request (lien avis)</option>
                         <option value="custom">custom</option>
                       </select>
                       {selectedTemplateByUser[user.id] === 'custom' && (
@@ -425,6 +465,46 @@ export default function AdminPage() {
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="mt-10 rounded-xl border border-green-900/30 bg-green-950/10 p-6">
+          <h2 className="mb-1 font-semibold text-white">Avis des utilisateurs</h2>
+          <p className="mb-4 text-xs text-gray-500">
+            {feedback.invites.length} lien{feedback.invites.length > 1 ? 's' : ''} envoyé{feedback.invites.length > 1 ? 's' : ''},{' '}
+            {feedback.responses.length} réponse{feedback.responses.length > 1 ? 's' : ''}. Un lien par utilisateur, valable 30 jours.
+          </p>
+          <div className="space-y-3">
+            {feedback.responses.map((item) => (
+              <div key={item.id} className="rounded border border-green-900/20 bg-black/10 px-4 py-3 text-sm text-gray-300">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium text-white">
+                    {item.name ?? item.email} <span className="text-xs text-gray-500">({item.plan ?? 'sans plan'})</span>
+                  </p>
+                  <p className="text-xs text-gray-500">{new Date(item.created_at).toLocaleString('fr-FR')}</p>
+                </div>
+                <dl className="mt-2 space-y-1 text-xs">
+                  {FEEDBACK_LABELS.filter(([key]) => item.answers[key]).map(([key, label]) => (
+                    <div key={key}>
+                      <dt className="text-green-600">{label}</dt>
+                      <dd className="whitespace-pre-wrap text-gray-300">{item.answers[key]}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
+            {feedback.responses.length === 0 && (
+              <p className="text-sm text-gray-500">Aucune réponse pour le moment.</p>
+            )}
+          </div>
+          {feedback.invites.some((invite) => !invite.used_at) && (
+            <p className="mt-4 text-xs text-gray-500">
+              En attente :{' '}
+              {feedback.invites
+                .filter((invite) => !invite.used_at)
+                .map((invite) => `${invite.email} (jusqu'au ${new Date(invite.expires_at).toLocaleDateString('fr-FR')})`)
+                .join(', ')}
+            </p>
+          )}
         </div>
 
         <div className="mt-10 rounded-xl border border-green-900/30 bg-green-950/10 p-6">
