@@ -34,6 +34,8 @@ interface ToastItem {
   kind: ToastKind;
 }
 
+const USERS_PER_PAGE = 10;
+
 export default function AdminPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
@@ -56,6 +58,7 @@ export default function AdminPage() {
   const [customMessageByUser, setCustomMessageByUser] = useState<Record<number, string>>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
 
   function pushToast(message: string, kind: ToastKind = 'info') {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -96,6 +99,9 @@ export default function AdminPage() {
     const haystack = `${user.email} ${user.name ?? ''}`.toLowerCase();
     return haystack.includes(search.toLowerCase());
   });
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PER_PAGE));
+  const currentPage = Math.min(page, totalPages);
+  const pagedUsers = filteredUsers.slice((currentPage - 1) * USERS_PER_PAGE, currentPage * USERS_PER_PAGE);
 
   async function saveQuota(userId: number) {
     await fetch('/api/admin/quota', {
@@ -272,7 +278,10 @@ export default function AdminPage() {
           <input
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Rechercher un utilisateur par email"
             className="w-full rounded-xl border border-green-900/30 bg-green-950/10 px-4 py-3 text-sm text-white placeholder:text-gray-500 focus:outline-none"
           />
@@ -293,7 +302,7 @@ export default function AdminPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-green-900/20">
-              {filteredUsers.map((user) => (
+              {pagedUsers.map((user) => (
                 <tr key={user.id} className="hover:bg-green-950/10">
                   <td className="px-4 py-3 text-white">
                     <div>{user.email}</div>
@@ -431,6 +440,34 @@ export default function AdminPage() {
             </tbody>
           </table>
         </div>
+
+        {filteredUsers.length > USERS_PER_PAGE && (
+          <div className="mt-3 flex items-center justify-between text-xs text-gray-400">
+            <span>
+              {(currentPage - 1) * USERS_PER_PAGE + 1}–{Math.min(currentPage * USERS_PER_PAGE, filteredUsers.length)} sur{' '}
+              {filteredUsers.length} inscrits
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPage(currentPage - 1)}
+                disabled={currentPage <= 1}
+                className="rounded border border-green-900/40 px-3 py-1 text-green-300 hover:bg-green-900/20 disabled:opacity-40"
+              >
+                Précédent
+              </button>
+              <span>
+                Page {currentPage} / {totalPages}
+              </span>
+              <button
+                onClick={() => setPage(currentPage + 1)}
+                disabled={currentPage >= totalPages}
+                className="rounded border border-green-900/40 px-3 py-1 text-green-300 hover:bg-green-900/20 disabled:opacity-40"
+              >
+                Suivant
+              </button>
+            </div>
+          </div>
+        )}
 
         <FeedbackPanel invites={feedback.invites} responses={feedback.responses} />
 
