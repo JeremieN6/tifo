@@ -80,7 +80,7 @@ function checkConfig(): CheckResult {
     ['OPENAI_API_KEY', Boolean(process.env.OPENAI_API_KEY ?? process.env.NANO_USER_OPENAI_API_KEY)],
     ['STRIPE_SECRET_KEY', Boolean(process.env.STRIPE_SECRET_KEY)],
     ['STRIPE_WEBHOOK_SECRET', Boolean(process.env.STRIPE_WEBHOOK_SECRET)],
-    ['RESEND_API_KEY', Boolean(process.env.RESEND_API_KEY)],
+    ['RESEND_API_KEY ou SMTP_HOST', Boolean(process.env.RESEND_API_KEY || process.env.SMTP_HOST)],
   ];
   const missing = required.filter(([, present]) => !present).map(([key]) => key);
   return {
