@@ -179,7 +179,7 @@ export default function PricingSection() {
               style={billingCycle === 'annual' ? { background: 'rgba(22, 163, 74, 0.35)' } : undefined}
             >
               Annuel
-              <span className="bg-green-600 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-white">-20&nbsp;%</span>
+              <span className="bg-green-600 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-white">+ de 2 mois offerts</span>
             </button>
             <button
               type="button"
@@ -193,7 +193,8 @@ export default function PricingSection() {
             </button>
           </div>
           <p className="mt-3 font-body text-xs font-semibold text-green-400">
-            En annuel : plus de 2 mois offerts
+            En annuel, économisez jusqu&apos;à <strong className="font-black text-white">69,60&nbsp;€</strong> par an,{' '}
+            <span className="whitespace-nowrap">soit <strong className="font-black text-white">-20&nbsp;%</strong></span>
           </p>
         </div>
 
