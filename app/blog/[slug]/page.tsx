@@ -83,6 +83,19 @@ function renderMarkdownBlocks(markdown: string): JSX.Element[] {
       return;
     }
 
+    // Image locale : ![texte alternatif](/chemin/image.jpg). Chemins du site uniquement (commencent par "/").
+    const image = block.match(/^!\[([^\]]*)\]\((\/[^)\s]+)\)$/);
+    if (image) {
+      elements.push(
+        <figure key={`img-${index}`} className="mt-8">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={image[2]} alt={image[1]} loading="lazy" className="mx-auto max-h-[640px] w-auto rounded-xl border border-green-900/40" />
+          {image[1] && <figcaption className="mt-2 text-center font-body text-xs text-slate-500">{image[1]}</figcaption>}
+        </figure>
+      );
+      return;
+    }
+
     if (block.includes('\n- ')) {
       const items = block
         .split(/\n/)
