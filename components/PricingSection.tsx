@@ -27,7 +27,7 @@ const plans = [
     label: 'Offert au lancement pour les 200 premiers comptes',
     description: 'Pour tester Tifo, publier vos premiers visuels et lancer votre processus de création.',
     features: [
-      { text: '3 affiches / mois', included: true },
+      { text: '3 affiches gratuites pour tester', included: true },
       { text: 'Format carré uniquement (1:1)', included: true },
       { text: 'Tous types de match', included: true },
       { text: 'Filigrane Tifo', included: true },

@@ -4,7 +4,7 @@ export const PLANS = {
     price: 0,
     quota: 3,
     label: 'Gratuit',
-    features: ['3 affiches/mois', 'Format carré uniquement', 'Support communautaire'],
+    features: ['3 affiches gratuites pour tester', 'Format carré uniquement', 'Support communautaire'],
   },
   pro: {
     name: 'Pro',
