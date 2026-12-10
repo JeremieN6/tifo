@@ -3,6 +3,11 @@ import Stripe from 'stripe';
 import { cancelPlan, getUserByStripeCustomerId, setStripeCustomerId, upgradePlan } from '@/lib/billing';
 import { captureServerEvent, captureServerEventImmediate } from '@/lib/posthog-server';
 
+// Montants (centimes) des prix Stripe en production : mensuel, puis annuel (-20 %).
+// Les Payment Links n'envoient pas de metadata : le plan se deduit du montant paye.
+const PRO_AMOUNTS = [900, 8640];
+const CLUB_AMOUNTS = [2900, 27840];
+
 export async function handleStripeWebhook(req: NextRequest) {
   try {
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -69,9 +74,9 @@ export async function handleStripeWebhook(req: NextRequest) {
     let plan: 'pro' | 'club' | null = null;
     if (metadataPlan === 'pro' || metadataPlan === 'club') {
       plan = metadataPlan;
-    } else if (amount === 900) {
+    } else if (PRO_AMOUNTS.includes(amount)) {
       plan = 'pro';
-    } else if (amount === 2900) {
+    } else if (CLUB_AMOUNTS.includes(amount)) {
       plan = 'club';
     }
 

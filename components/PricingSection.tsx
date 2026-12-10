@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const proPaymentLink = process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_PRO ?? '/#pricing';
 const clubPaymentLink = process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_CLUB ?? '/#pricing';
@@ -24,6 +24,10 @@ const plans = [
   {
     name: 'Starter',
     price: '0€',
+    monthlyValue: 0,
+    annualValue: 0,
+    annualTotal: 0,
+    annualFullPrice: 0,
     label: 'Offert au lancement pour les 200 premiers comptes',
     description: 'Pour tester Tifo, publier vos premiers visuels et lancer votre processus de création.',
     features: [
@@ -46,6 +50,10 @@ const plans = [
   {
     name: 'Pro',
     price: '9€',
+    monthlyValue: 9,
+    annualValue: 7.2,
+    annualTotal: 86.4,
+    annualFullPrice: 108,
     label: 'Prix de lancement — 100 premiers clients',
     description: 'Pour les créateurs et journalistes qui publient régulièrement.',
     features: [
@@ -66,6 +74,10 @@ const plans = [
       {
         name: 'Club',
         price: '29€',
+        monthlyValue: 29,
+        annualValue: 23.2,
+        annualTotal: 278.4,
+        annualFullPrice: 348,
         label: 'Prix de lancement — 50 premiers clubs',
         description: 'Pour les clubs, médias régionaux et agences avec plusieurs équipes.',
         features: [
@@ -83,23 +95,44 @@ const plans = [
   },
 ];
 
+function formatEuro(value: number) {
+  return `${value.toFixed(2).replace('.', ',').replace(/,00$/, '')}€`;
+}
+
+// Prix qui "défile" comme un tableau de score quand on change de période de facturation.
+function AnimatedPrice({ value }: { value: number }) {
+  const [shown, setShown] = useState(value);
+  const current = useRef(value);
+
+  useEffect(() => {
+    const from = current.current;
+    if (from === value) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      current.current = value;
+      setShown(value);
+      return;
+    }
+    const start = performance.now();
+    const duration = 450;
+    let frame = 0;
+    const tick = (now: number) => {
+      const progress = Math.min((now - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = progress < 1 ? from + (value - from) * eased : value;
+      current.current = next;
+      setShown(next);
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+
+  return <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatEuro(shown)}</span>;
+}
+
 export default function PricingSection() {
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('annual');
   const isAnnual = billingCycle === 'annual';
-
-  function getPriceDisplay(planName: string, fallbackPrice: string) {
-    if (!isAnnual) return fallbackPrice;
-    if (planName === 'Pro') return '7,20€';
-    if (planName === 'Club') return '23,20€';
-    return fallbackPrice;
-  }
-
-  function getAnnualNote(planName: string) {
-    if (!isAnnual) return null;
-    if (planName === 'Pro') return '86,40€/an facturé annuellement';
-    if (planName === 'Club') return '278,40€/an facturé annuellement';
-    return null;
-  }
 
   return (
     <section className="relative z-10 py-24 md:py-32" id="pricing">
@@ -139,6 +172,17 @@ export default function PricingSection() {
           <div className="mt-8 inline-flex items-center gap-1 p-1" style={{ background: 'rgba(5, 46, 22, 0.35)', border: '1px solid rgba(22, 163, 74, 0.28)' }}>
             <button
               type="button"
+              onClick={() => setBillingCycle('annual')}
+              className={`flex items-center gap-2 px-4 py-2 font-body text-xs font-black uppercase tracking-[0.16em] transition-colors ${
+                billingCycle === 'annual' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+              style={billingCycle === 'annual' ? { background: 'rgba(22, 163, 74, 0.35)' } : undefined}
+            >
+              Annuel
+              <span className="bg-green-600 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-white">-20&nbsp;%</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setBillingCycle('monthly')}
               className={`px-4 py-2 font-body text-xs font-black uppercase tracking-[0.16em] transition-colors ${
                 billingCycle === 'monthly' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
@@ -147,17 +191,10 @@ export default function PricingSection() {
             >
               Mensuel
             </button>
-            <button
-              type="button"
-              onClick={() => setBillingCycle('annual')}
-              className={`px-4 py-2 font-body text-xs font-black uppercase tracking-[0.16em] transition-colors ${
-                billingCycle === 'annual' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              style={billingCycle === 'annual' ? { background: 'rgba(22, 163, 74, 0.35)' } : undefined}
-            >
-              Annuel
-            </button>
           </div>
+          <p className="mt-3 font-body text-xs font-semibold text-green-400">
+            En annuel : plus de 2 mois offerts
+          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
@@ -185,12 +222,15 @@ export default function PricingSection() {
               <div className="mt-4">
                 <div className="flex items-end gap-2">
                   <span className="font-display text-4xl text-white" style={{ letterSpacing: '-0.02em' }}>
-                    {getPriceDisplay(plan.name, plan.price)}
+                    <AnimatedPrice value={isAnnual ? plan.annualValue : plan.monthlyValue} />
                   </span>
                   <span className="mb-1 font-body text-sm text-slate-500">/ mois</span>
                 </div>
-                {getAnnualNote(plan.name) && (
-                  <p className="mt-1 font-body text-[11px] text-slate-400">{getAnnualNote(plan.name)}</p>
+                {isAnnual && plan.annualTotal > 0 && (
+                  <p className="mt-1 font-body text-[11px] text-slate-400">
+                    {formatEuro(plan.annualTotal)}/an, facturé annuellement{' '}
+                    <span className="text-slate-500 line-through">{formatEuro(plan.annualFullPrice)}</span>
+                  </p>
                 )}
                 <div
                   className="mt-2 inline-block px-2 py-1 font-body text-[10px] font-bold uppercase tracking-wider"
