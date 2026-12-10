@@ -179,7 +179,7 @@ export default function PricingSection() {
               style={billingCycle === 'annual' ? { background: 'rgba(22, 163, 74, 0.35)' } : undefined}
             >
               Annuel
-              <span className="bg-green-600 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-white">+ de 2 mois offerts</span>
+              <span className="bg-green-600 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-white">2 mois offerts</span>
             </button>
             <button
               type="button"
