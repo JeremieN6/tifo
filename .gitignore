@@ -49,3 +49,7 @@ Thumbs.db
 
 # Dossier de stockage de fichiers temporaires
 tmp/
+# Notes de projet privees (ne pas publier : depot public)
+CLAUDE.md
+STORY.md
+tasks/
