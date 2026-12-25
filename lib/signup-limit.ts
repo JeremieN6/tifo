@@ -8,13 +8,8 @@ export const SIGNUP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const created = new Map<string, number[]>();
 
-/**
- * Cle de comptage du visiteur derriere nginx, ou null si l'adresse est inconnue.
- * X-Real-IP est ecrit par nginx ; a defaut, seul le DERNIER element de X-Forwarded-For
- * est ajoute par nginx (les precedents sont fournis par le visiteur, donc falsifiables).
- */
-export function clientIpKey(headers: Headers): string | null {
-  let ip = (headers.get('x-real-ip') ?? headers.get('x-forwarded-for')?.split(',').pop() ?? '').trim().toLowerCase();
+function ipKey(value: string | null | undefined): string | null {
+  let ip = (value ?? '').trim().toLowerCase();
   if (ip.startsWith('::ffff:') && isIP(ip.slice(7)) === 4) ip = ip.slice(7);
 
   const version = isIP(ip);
@@ -31,24 +26,37 @@ export function clientIpKey(headers: Headers): string | null {
 }
 
 /**
- * Reserve une place pour un nouveau compte. Retourne null si la limite est atteinte,
- * sinon une fonction qui rend la place (a appeler si la creation echoue).
+ * Cles de comptage du visiteur derriere nginx (tableau vide si l'adresse est inconnue).
+ * Selon sa configuration, nginx ecrit X-Real-IP, ajoute la vraie adresse en DERNIER dans
+ * X-Forwarded-For, ou les deux ; l'en-tete qu'il n'ecrit pas vient du visiteur, donc est
+ * falsifiable. On compte donc les deux : inventer l'un ne permet pas d'echapper a l'autre.
+ */
+export function clientIpKeys(headers: Headers): string[] {
+  const keys = [ipKey(headers.get('x-real-ip')), ipKey(headers.get('x-forwarded-for')?.split(',').pop())];
+  return Array.from(new Set(keys.filter((key): key is string => key !== null)));
+}
+
+/**
+ * Reserve une place pour un nouveau compte. Retourne null si la limite est atteinte pour
+ * l'une des cles, sinon une fonction qui rend la place (a appeler si la creation echoue).
  * La reservation est immediate : des requetes simultanees ne peuvent pas depasser la limite.
  */
-export function reserveSignup(key: string, now = Date.now()): (() => void) | null {
+export function reserveSignup(keys: string[], now = Date.now()): (() => void) | null {
   if (created.size > 1000) {
     created.forEach((times, other) => {
       if (times.every((time) => now - time >= SIGNUP_WINDOW_MS)) created.delete(other);
     });
   }
 
-  const recent = (created.get(key) ?? []).filter((time) => now - time < SIGNUP_WINDOW_MS);
-  if (recent.length >= SIGNUP_LIMIT) return null;
+  const recent = keys.map((key) => (created.get(key) ?? []).filter((time) => now - time < SIGNUP_WINDOW_MS));
+  if (recent.some((times) => times.length >= SIGNUP_LIMIT)) return null;
 
-  created.set(key, [...recent, now]);
+  keys.forEach((key, i) => created.set(key, [...recent[i], now]));
   return () => {
-    const times = created.get(key);
-    const index = times?.indexOf(now) ?? -1;
-    if (times && index >= 0) times.splice(index, 1);
+    keys.forEach((key) => {
+      const times = created.get(key);
+      const index = times?.indexOf(now) ?? -1;
+      if (times && index >= 0) times.splice(index, 1);
+    });
   };
 }

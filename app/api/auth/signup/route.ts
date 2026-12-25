@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getPublicOrigin } from '@/lib/app-url';
 import { createUser } from '@/lib/users';
 import { validateSignup } from '@/lib/validation';
-import { clientIpKey, reserveSignup } from '@/lib/signup-limit';
+import { clientIpKeys, reserveSignup } from '@/lib/signup-limit';
 import pool from '@/lib/db';
 import { captureServerEvent } from '@/lib/posthog-server';
 import { buildSignupWelcomeEmail, sendEmail } from '@/lib/email';
@@ -30,9 +30,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Cet email est déjà utilisé.' }, { status: 409 });
     }
 
-    const ipKey = clientIpKey(req.headers);
-    if (ipKey) {
-      const release = reserveSignup(ipKey);
+    const ipKeys = clientIpKeys(req.headers);
+    if (ipKeys.length > 0) {
+      const release = reserveSignup(ipKeys);
       if (!release) {
         captureServerEvent({
           distinctId: 'anonymous',
