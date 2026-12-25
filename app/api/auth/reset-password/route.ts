@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validatePasswordResetToken } from '@/lib/password-reset';
 import { updateUserPassword } from '@/lib/users';
+import { passwordError } from '@/lib/validation';
 
 export async function POST(req: NextRequest) {
   try {
@@ -10,8 +11,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Token et mot de passe requis.' }, { status: 400 });
     }
 
-    if (password.length < 8) {
-      return NextResponse.json({ error: 'Le mot de passe doit contenir au moins 8 caractères.' }, { status: 400 });
+    const invalidPassword = passwordError(password);
+    if (invalidPassword) {
+      return NextResponse.json({ error: invalidPassword }, { status: 400 });
     }
 
     const result = await validatePasswordResetToken(token);

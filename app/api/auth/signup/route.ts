@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPublicOrigin } from '@/lib/app-url';
 import { createUser } from '@/lib/users';
+import { validateSignup } from '@/lib/validation';
 import pool from '@/lib/db';
 import { captureServerEvent } from '@/lib/posthog-server';
 import { buildSignupWelcomeEmail, sendEmail } from '@/lib/email';
@@ -8,18 +9,16 @@ import { attributionSource, saveAttribution, type Attribution } from '@/lib/acqu
 
 export async function POST(req: NextRequest) {
   try {
-    const { email, password, name, attribution: rawAttribution } = await req.json();
-
-    if (!email || !password) {
-      return NextResponse.json({ error: 'Email et mot de passe requis.' }, { status: 400 });
+    const body = await req.json().catch(() => null);
+    const input = validateSignup(body);
+    if (input.error !== null) {
+      return NextResponse.json({ error: input.error }, { status: 400 });
     }
-
-    if (password.length < 8) {
-      return NextResponse.json({ error: 'Le mot de passe doit contenir au moins 8 caractères.' }, { status: 400 });
-    }
+    const { email, password, name } = input;
+    const rawAttribution = body.attribution;
 
     // Vérifier si l'email existe déjà
-    const existing = await pool.query('SELECT id FROM users WHERE email = $1', [email.toLowerCase().trim()]);
+    const existing = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
     if (existing.rows.length > 0) {
       captureServerEvent({
         distinctId: 'anonymous',

@@ -130,6 +130,7 @@ export default function RegisterPage() {
               <label className="block font-body text-xs font-bold uppercase tracking-[0.2em] text-slate-400 mb-2">Nom</label>
               <input
                 autoComplete="name"
+                maxLength={80}
                 className="w-full bg-[#020f07] px-4 py-3 font-body text-sm text-white placeholder-slate-600 focus:outline-none focus-visible:ring-1 focus-visible:ring-green-600"
                 placeholder="Votre nom ou celui du club"
                 style={{ border: '1px solid rgba(22,163,74,0.2)' }}

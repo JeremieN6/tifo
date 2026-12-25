@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 import pool from '@/lib/db';
+import { passwordError } from '@/lib/validation';
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -17,8 +18,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Champs requis.' }, { status: 400 });
     }
 
-    if (newPassword.length < 8) {
-      return NextResponse.json({ error: 'Le nouveau mot de passe doit contenir au moins 8 caractères.' }, { status: 400 });
+    const invalidPassword = passwordError(newPassword);
+    if (invalidPassword) {
+      return NextResponse.json({ error: invalidPassword }, { status: 400 });
     }
 
     const result = await pool.query('SELECT password_hash FROM users WHERE id = $1', [session.user.id]);
