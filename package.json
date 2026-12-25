@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --experimental-strip-types --test tools/validation.test.mjs"
+    "test": "node --experimental-strip-types --test tools/validation.test.mjs tools/signup-limit.test.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",

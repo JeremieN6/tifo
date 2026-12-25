@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getPublicOrigin } from '@/lib/app-url';
 import { createUser } from '@/lib/users';
 import { validateSignup } from '@/lib/validation';
+import { clientIpKey, reserveSignup } from '@/lib/signup-limit';
 import pool from '@/lib/db';
 import { captureServerEvent } from '@/lib/posthog-server';
 import { buildSignupWelcomeEmail, sendEmail } from '@/lib/email';
 import { attributionSource, saveAttribution, type Attribution } from '@/lib/acquisition';
 
 export async function POST(req: NextRequest) {
+  let releaseSignupSlot: (() => void) | undefined;
   try {
     const body = await req.json().catch(() => null);
     const input = validateSignup(body);
@@ -28,7 +30,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Cet email est déjà utilisé.' }, { status: 409 });
     }
 
+    const ipKey = clientIpKey(req.headers);
+    if (ipKey) {
+      const release = reserveSignup(ipKey);
+      if (!release) {
+        captureServerEvent({
+          distinctId: 'anonymous',
+          event: 'signup_failed',
+          properties: { reason: 'rate_limited' },
+        });
+        return NextResponse.json(
+          { error: 'Trop de comptes ont été créés depuis votre connexion. Réessayez demain.' },
+          { status: 429 },
+        );
+      }
+      releaseSignupSlot = release;
+    } else {
+      console.warn('[signup] adresse IP du visiteur inconnue : limite non appliquée (vérifier nginx).');
+    }
+
     const user = await createUser(email, password, name);
+    // Le compte existe : la place reste prise même si la suite échoue.
+    releaseSignupSlot = undefined;
 
     try {
       const appUrl = getPublicOrigin(req);
@@ -65,6 +88,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ success: true, userId: user.id }, { status: 201 });
   } catch (err) {
+    releaseSignupSlot?.();
     captureServerEvent({
       distinctId: 'anonymous',
       event: 'signup_failed',
